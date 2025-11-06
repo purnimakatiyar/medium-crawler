@@ -1,10 +1,7 @@
-# crawler/models.py
 from django.db import models
-from django.utils import timezone
 
 
 class Tag(models.Model):
-    """Model to store Medium tags"""
     name = models.CharField(max_length=255, unique=True, db_index=True)
     slug = models.SlugField(max_length=255, unique=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -20,7 +17,6 @@ class Tag(models.Model):
 
 
 class Blog(models.Model):
-    """Model to store Medium blog posts"""
     title = models.CharField(max_length=500)
     creator_name = models.CharField(max_length=255)
     creator_username = models.CharField(max_length=255, blank=True, null=True)
@@ -48,7 +44,6 @@ class Blog(models.Model):
 
 
 class Response(models.Model):
-    """Model to store blog responses (comments)"""
     blog = models.ForeignKey(Blog, on_delete=models.CASCADE, related_name='responses')
     author_name = models.CharField(max_length=255)
     author_username = models.CharField(max_length=255, blank=True, null=True)
@@ -67,7 +62,6 @@ class Response(models.Model):
 
 
 class SearchHistory(models.Model):
-    """Model to store search history"""
     tag_name = models.CharField(max_length=255, db_index=True)
     search_timestamp = models.DateTimeField(auto_now_add=True)
     blogs_found = models.IntegerField(default=0)
@@ -93,7 +87,6 @@ class SearchHistory(models.Model):
 
 
 class CrawlSession(models.Model):
-    """Model to track crawling sessions"""
     tag = models.ForeignKey(Tag, on_delete=models.CASCADE, related_name='crawl_sessions')
     session_id = models.CharField(max_length=100, unique=True)
     start_time = models.DateTimeField(auto_now_add=True)
@@ -120,7 +113,6 @@ class CrawlSession(models.Model):
         return f"Crawl session {self.session_id} for {self.tag.name}"
     
     def duration(self):
-        """Calculate crawl duration"""
         if self.end_time:
             return (self.end_time - self.start_time).total_seconds()
         return None

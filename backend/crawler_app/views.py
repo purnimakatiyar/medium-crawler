@@ -1,16 +1,9 @@
-# crawler/views.py
 from django.shortcuts import render
-from django.http import JsonResponse
-from django.views.decorators.csrf import csrf_exempt
-from django.views.decorators.http import require_http_methods
 from django.utils import timezone
-from django.db.models import Q
 from rest_framework.decorators import api_view
 from rest_framework.response import Response as DRFResponse
 from rest_framework import status
-import json
 import time
-from datetime import datetime, timedelta
 import uuid
 
 from .models import Blog, Tag, Response, SearchHistory, CrawlSession
@@ -19,16 +12,11 @@ from .scraper import MediumScraper
 
 @api_view(['GET'])
 def index(request):
-    """Home page"""
     return render(request, 'index.html')
 
 
 @api_view(['POST'])
 def start_crawl(request):
-    """
-    Start crawling process for a given tag
-    Returns session ID for tracking progress
-    """
     try:
         data = request.data
         tag_name = data.get('tag', '').strip().lower()
@@ -38,29 +26,24 @@ def start_crawl(request):
                 'error': 'Tag name is required'
             }, status=status.HTTP_400_BAD_REQUEST)
         
-        # Generate session ID
         session_id = str(uuid.uuid4())
-        
-        # Get or create tag
+
         tag, created = Tag.objects.get_or_create(
             name=tag_name,
             defaults={'slug': tag_name.replace(' ', '-')}
         )
-        
-        # Create crawl session
+      
         crawl_session = CrawlSession.objects.create(
             tag=tag,
             session_id=session_id,
             status='in_progress'
         )
         
-        # Create search history entry
         search_history = SearchHistory.objects.create(
             tag_name=tag_name,
             status='success'
         )
         
-        # Start async crawling (using threading for now)
         import threading
         thread = threading.Thread(
             target=crawl_blogs_sync,
@@ -82,10 +65,6 @@ def start_crawl(request):
 
 
 def crawl_blogs_sync(tag_name, session_id, crawl_session_id, search_history_id):
-    """
-    Synchronous function to crawl blogs
-    This runs in a separate thread
-    """
     from channels.layers import get_channel_layer
     from asgiref.sync import async_to_sync
     
@@ -95,15 +74,13 @@ def crawl_blogs_sync(tag_name, session_id, crawl_session_id, search_history_id):
     start_time = time.time()
     
     try:
-        # Get crawl session
         crawl_session = CrawlSession.objects.get(id=crawl_session_id)
         search_history = SearchHistory.objects.get(id=search_history_id)
         
-        # Search for articles
         articles = scraper.search_tag(tag_name, limit=10)
         
         if not articles:
-            # No articles found - suggest tags
+
             all_tags = Tag.objects.values_list('name', flat=True)
             suggestions = scraper.suggest_tags(tag_name, list(all_tags))
             
@@ -116,7 +93,6 @@ def crawl_blogs_sync(tag_name, session_id, crawl_session_id, search_history_id):
             search_history.crawl_duration = time.time() - start_time
             search_history.save()
             
-            # Send no results message
             if channel_layer:
                 async_to_sync(channel_layer.group_send)(
                     f'crawl_{session_id}',
@@ -135,10 +111,8 @@ def crawl_blogs_sync(tag_name, session_id, crawl_session_id, search_history_id):
         crawl_session.total_blogs = len(articles)
         crawl_session.save()
         
-        # Crawl each article
         for idx, article_preview in enumerate(articles, 1):
             try:
-                # Send progress update
                 if channel_layer:
                     async_to_sync(channel_layer.group_send)(
                         f'crawl_{session_id}',
@@ -152,7 +126,6 @@ def crawl_blogs_sync(tag_name, session_id, crawl_session_id, search_history_id):
                         }
                     )
                 
-                # Get full article details
                 full_article = scraper.get_full_article(article_preview['url'])
                 
                 if not full_article:
@@ -160,10 +133,8 @@ def crawl_blogs_sync(tag_name, session_id, crawl_session_id, search_history_id):
                     crawl_session.save()
                     continue
                 
-                # Merge preview and full data
                 article_data = {**article_preview, **full_article}
-                
-                # Get or create blog
+        
                 blog, created = Blog.objects.get_or_create(
                     url=article_data['url'],
                     defaults={
@@ -178,14 +149,12 @@ def crawl_blogs_sync(tag_name, session_id, crawl_session_id, search_history_id):
                     }
                 )
                 
-                # Add tags
                 tag_obj, _ = Tag.objects.get_or_create(
                     name=tag_name,
                     defaults={'slug': tag_name.replace(' ', '-')}
                 )
                 blog.tags.add(tag_obj)
                 
-                # Add additional tags from article
                 for tag in article_data.get('tags', []):
                     if tag:
                         tag_obj, _ = Tag.objects.get_or_create(
@@ -193,8 +162,7 @@ def crawl_blogs_sync(tag_name, session_id, crawl_session_id, search_history_id):
                             defaults={'slug': tag.lower().replace(' ', '-')}
                         )
                         blog.tags.add(tag_obj)
-                
-                # Get responses
+
                 responses = scraper.get_responses(article_data['url'])
                 for resp in responses:
                     Response.objects.get_or_create(
@@ -209,7 +177,6 @@ def crawl_blogs_sync(tag_name, session_id, crawl_session_id, search_history_id):
                 crawl_session.successful_crawls += 1
                 crawl_session.save()
                 
-                # Send blog data to frontend
                 if channel_layer:
                     blog_data = {
                         'id': blog.id,
@@ -236,7 +203,6 @@ def crawl_blogs_sync(tag_name, session_id, crawl_session_id, search_history_id):
                         }
                     )
                 
-                # Small delay to avoid rate limiting
                 time.sleep(1)
             
             except Exception as e:
@@ -245,17 +211,14 @@ def crawl_blogs_sync(tag_name, session_id, crawl_session_id, search_history_id):
                 crawl_session.save()
                 continue
         
-        # Complete crawl session
         crawl_session.status = 'completed'
         crawl_session.end_time = timezone.now()
         crawl_session.save()
         
-        # Update search history
         search_history.blogs_found = crawl_session.successful_crawls
         search_history.crawl_duration = time.time() - start_time
         search_history.save()
         
-        # Send completion message
         if channel_layer:
             async_to_sync(channel_layer.group_send)(
                 f'crawl_{session_id}',
@@ -288,11 +251,9 @@ def crawl_blogs_sync(tag_name, session_id, crawl_session_id, search_history_id):
 
 @api_view(['GET'])
 def get_crawl_status(request, session_id):
-    """Get status of a crawl session"""
     try:
         crawl_session = CrawlSession.objects.get(session_id=session_id)
-        
-        # Get blogs from this session (approximate by time)
+
         blogs = Blog.objects.filter(
             tags__in=[crawl_session.tag],
             crawled_at__gte=crawl_session.start_time
@@ -329,7 +290,6 @@ def get_crawl_status(request, session_id):
 
 @api_view(['GET'])
 def get_blog_detail(request, blog_id):
-    """Get detailed information about a blog"""
     try:
         blog = Blog.objects.get(id=blog_id)
         
@@ -368,7 +328,6 @@ def get_blog_detail(request, blog_id):
 
 @api_view(['GET'])
 def search_history(request):
-    """Get search history"""
     try:
         limit = int(request.GET.get('limit', 20))
         
@@ -396,7 +355,6 @@ def search_history(request):
 
 @api_view(['GET'])
 def get_tags(request):
-    """Get all available tags"""
     try:
         tags = Tag.objects.all().order_by('-created_at')[:100]
         
@@ -419,7 +377,6 @@ def get_tags(request):
 
 @api_view(['POST'])
 def suggest_tags(request):
-    """Suggest similar tags"""
     try:
         data = request.data
         tag_name = data.get('tag', '').strip().lower()
@@ -445,7 +402,6 @@ def suggest_tags(request):
 
 @api_view(['GET'])
 def get_blogs_by_tag(request, tag_name):
-    """Get all blogs for a specific tag with pagination"""
     try:
         page = int(request.GET.get('page', 1))
         page_size = 10

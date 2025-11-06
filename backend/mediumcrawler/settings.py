@@ -66,7 +66,7 @@ ASGI_APPLICATION = 'mediumcrawler.asgi.application'
 #     }
 # }
 
-# For SQLite (development)
+
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
@@ -103,17 +103,16 @@ MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
-# Channels Configuration
+
 CHANNEL_LAYERS = {
     'default': {
         'BACKEND': 'channels.layers.InMemoryChannelLayer'
     }
 }
 
-# CORS Settings
 CORS_ALLOW_ALL_ORIGINS = True
 
-# REST Framework
+
 REST_FRAMEWORK = {
     'DEFAULT_RENDERER_CLASSES': [
         'rest_framework.renderers.JSONRenderer',
@@ -123,7 +122,7 @@ REST_FRAMEWORK = {
     ],
 }
 
-# Celery Configuration (Optional for async tasks)
+
 CELERY_BROKER_URL = 'redis://localhost:6379/0'
 CELERY_RESULT_BACKEND = 'redis://localhost:6379/0'
 CELERY_ACCEPT_CONTENT = ['json']

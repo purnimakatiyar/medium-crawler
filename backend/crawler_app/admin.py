@@ -1,4 +1,3 @@
-# crawler/admin.py
 from django.contrib import admin
 from .models import Blog, Tag, Response, SearchHistory, CrawlSession
 
